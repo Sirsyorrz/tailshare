@@ -5,7 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { useStore } from "../state/store";
 import { canWrite, fmtSize, mountable, shortName, type DriveSpec, type Mounted, type ShareInfo } from "../lib/api";
-import { Linkify } from "../lib/Linkify";
+import { Linkify, PathLink } from "../lib/Linkify";
 
 const isWindows = navigator.userAgent.includes("Windows");
 
@@ -304,7 +304,7 @@ export function Drives() {
                     <div className="dim small">{shortName(spec.base)}</div>
                   </td>
                   <td>
-                    <code>{spec.target}</code>
+                    {m ? <PathLink path={spec.target} /> : <code>{spec.target}</code>}
                   </td>
                   <td className="small">
                     {m ? (
