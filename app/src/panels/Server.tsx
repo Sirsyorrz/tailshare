@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { describePerms, fmtSize, shortName } from "../lib/api";
+import { baseOf, describePerms, fmtSize, shortName } from "../lib/api";
+import { useStore } from "../state/store";
 import type { Server as ServerT } from "../state/store";
 import { Shares } from "./Shares";
 import { People } from "./People";
@@ -8,7 +9,7 @@ import { Activity } from "./Activity";
 import { Trash } from "./Trash";
 import { DriveButtons } from "./Drives";
 import { UpdateNotice } from "./UpdateNotice";
-import { Linkify } from "../lib/Linkify";
+import { ExtLink, Linkify } from "../lib/Linkify";
 
 type Tab = "access" | "shares" | "people" | "activity" | "trash";
 
@@ -18,6 +19,8 @@ export function Server({ server }: { server: ServerT }) {
   useEffect(() => setTab(admin ? "shares" : "access"), [server.base, admin]);
 
   const me = server.me;
+  const hostUrl = useStore((s) => s.host.url);
+  const local = !!hostUrl && baseOf(hostUrl) === server.base;
   const tabs: [Tab, string][] = admin
     ? [
         ["shares", "Shares"],
@@ -35,7 +38,7 @@ export function Server({ server }: { server: ServerT }) {
         <button onClick={() => void openUrl(server.base)}>Open in browser</button>
       </div>
       <div className="dim small">
-        <code>{server.base}</code>
+        <ExtLink href={server.base} code />
         {server.version && ` · version ${server.version}`}
         {admin && " · you're an admin"}
       </div>
@@ -56,7 +59,9 @@ export function Server({ server }: { server: ServerT }) {
         {tab === "access" && me && (
           me.shares.length === 0 ? (
             <p className="dim">
-              You're connected as {me.user.login}, but nothing on this server is shared with you yet.
+              You're connected as <b>{me.user.login}</b>, but nothing on this server is shared with you yet. Ask the
+              person who runs it to give you access; they'll see you as {me.user.login} under People. This page updates
+              by itself once they do.
             </p>
           ) : (
             <table className="grid">
@@ -93,7 +98,7 @@ export function Server({ server }: { server: ServerT }) {
           )
         )}
         {tab === "shares" && me && (
-          <Shares base={server.base} myKeys={[`id:${me.user.id}`, me.user.login.toLowerCase()]} />
+          <Shares base={server.base} local={local} myKeys={[`id:${me.user.id}`, me.user.login.toLowerCase()]} />
         )}
         {tab === "people" && <People base={server.base} />}
         {tab === "activity" && <Activity base={server.base} />}

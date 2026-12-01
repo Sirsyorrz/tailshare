@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
   call,
@@ -18,6 +18,7 @@ import {
 import { useLive, useLoad } from "../lib/hooks";
 import { useStore } from "../state/store";
 import { FolderPicker } from "./FolderPicker";
+import { PathLink } from "../lib/Linkify";
 
 const NAME_RE = /^[a-z0-9_][a-z0-9_ ()-]{0,63}$/;
 
@@ -131,7 +132,7 @@ function problems(d: Draft): string[] {
   return out;
 }
 
-export function Shares({ base, myKeys }: { base: string; myKeys: string[] }) {
+export function Shares({ base, local, myKeys }: { base: string; local: boolean; myKeys: string[] }) {
   const { data, error, reload } = useLoad(async () => {
     const [cfg, status] = await Promise.all([
       call<{ config: Config; version: string; roots: string[] }>(base, "GET", "/api/admin/config"),
@@ -143,6 +144,9 @@ export function Shares({ base, myKeys }: { base: string; myKeys: string[] }) {
   const [picking, setPicking] = useState<{ index: number | null; start?: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  // null until the user expands or collapses something, so a short list
+  // starts open and a long one starts as a compact overview.
+  const [opened, setOpened] = useState<Set<number> | null>(null);
   const people = usePeople(data?.status);
 
   useEffect(() => {
@@ -156,6 +160,15 @@ export function Shares({ base, myKeys }: { base: string; myKeys: string[] }) {
   if (!data || !draft) return <div className="dim">Loading…</div>;
 
   const issues = problems(draft);
+  const defaultOpen = () => new Set(draft.shares.length <= 2 ? draft.shares.map((_, i) => i) : []);
+  const isOpen = (i: number) => (opened ?? defaultOpen()).has(i);
+  const toggle = (i: number) =>
+    setOpened((o) => {
+      const next = new Set(o ?? defaultOpen());
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
 
   const edit = (f: (d: Draft) => void) => {
     const next = structuredClone(draft);
@@ -188,6 +201,7 @@ export function Shares({ base, myKeys }: { base: string; myKeys: string[] }) {
       let name = slug(path);
       for (let n = 2; draft.shares.some((s) => s.name === name); n++) name = `${slug(path)}-${n}`;
       edit((d) => d.shares.push({ name, path, access: {}, expires: {}, quotaGB: {} }));
+      setOpened((o) => new Set(o ?? defaultOpen()).add(draft.shares.length));
     } else {
       editShare(picking.index, (s) => (s.path = path));
     }
@@ -208,59 +222,84 @@ export function Shares({ base, myKeys }: { base: string; myKeys: string[] }) {
 
   return (
     <div className="editor">
-      {draft.shares.length === 0 && <p className="dim">Nothing is shared yet. Pick a folder to start.</p>}
+      {draft.shares.length === 0 && (
+        <p className="dim">
+          Nothing is shared yet. Press <b>+ Share a folder</b> below, then give people access to it.
+        </p>
+      )}
 
       {draft.shares.map((s, i) => {
         const live = shareState(s.name);
+        const open = isOpen(i);
+        const others = Object.keys(s.access).filter((k) => !isAdminKey(draft.admins, people, k)).length;
         return (
-          <div className="card" key={i}>
-            <div className="row">
+          <div className={"card share-card" + (open ? " open" : "")} key={i}>
+            <div className="share-head">
+              <button className="chev" title={open ? "Collapse" : "Expand"} onClick={() => toggle(i)}>
+                {open ? "\u25BE" : "\u25B8"}
+              </button>
               <input
                 className={"share-name" + (NAME_RE.test(s.name) ? "" : " invalid")}
                 value={s.name}
                 onChange={(e) => editShare(i, (x) => (x.name = e.target.value))}
                 spellCheck={false}
-                title="Share name, part of the web address"
+                style={{ width: `${Math.max(6, s.name.length + 2)}ch` }}
+                title="Share name, part of the web address. Click to rename."
               />
+              {local ? <PathLink path={s.path} className="share-path" /> : <code className="share-path">{s.path}</code>}
               {live && !live.online && <span className="bad small">folder unavailable</span>}
-              <span className="spacer" />
-              <label className="check">
-                <input type="checkbox" checked={!!s.readOnly} onChange={(e) => editShare(i, (x) => (x.readOnly = e.target.checked))} />
-                Read-only
-              </label>
-              <button
-                className="danger"
-                onClick={async () => {
-                  const msg = `Stop sharing "${s.name}"? Its files stay where they are.` + leaveWarning(s.path);
-                  if (await ask(msg, { title: "Remove share", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel" }))
-                    edit((d) => d.shares.splice(i, 1));
-                }}
-              >
-                Remove
-              </button>
-            </div>
-            <div className="row">
-              <code className="grow">{s.path}</code>
-              <button
-                onClick={async () => {
-                  if (trashIn(s.path) > 0) {
-                    const msg = `Move "${s.name}" to another folder?` + leaveWarning(s.path);
-                    if (!(await ask(msg, { title: "Change folder", kind: "warning", okLabel: "Choose folder", cancelLabel: "Cancel" })))
-                      return;
-                  }
-                  setPicking({ index: i, start: s.path });
-                }}
-              >
-                Change folder
-              </button>
+              <span className="spacer" onClick={() => toggle(i)} />
+              <span className="dim small nowrap clickable" onClick={() => toggle(i)}>
+                {others === 0 ? "only admins" : `${others} ${others === 1 ? "person" : "people"}`}
+                {s.readOnly && " \u00B7 read-only"}
+              </span>
             </div>
 
-            <AccessTable
-              share={s}
-              people={people}
-              admins={draft.admins}
-              onChange={(f) => editShare(i, f)}
-            />
+            {open && (
+              <AccessTable
+                share={s}
+                people={people}
+                admins={draft.admins}
+                onChange={(f) => editShare(i, f)}
+                actions={
+                  <>
+                    <label className="check small" title="Nobody can change files in this share, including admins">
+                      <input
+                        type="checkbox"
+                        checked={!!s.readOnly}
+                        onChange={(e) => editShare(i, (x) => (x.readOnly = e.target.checked))}
+                      />
+                      Read-only
+                    </label>
+                    <button
+                      className="small-btn"
+                      onClick={async () => {
+                        if (trashIn(s.path) > 0) {
+                          const msg = `Move "${s.name}" to another folder?` + leaveWarning(s.path);
+                          if (!(await ask(msg, { title: "Change folder", kind: "warning", okLabel: "Choose folder", cancelLabel: "Cancel" })))
+                            return;
+                        }
+                        setPicking({ index: i, start: s.path });
+                      }}
+                    >
+                      Change folder
+                    </button>
+                    <button
+                      className="small-btn danger"
+                      onClick={async () => {
+                        const msg = `Stop sharing "${s.name}"? Its files stay where they are.` + leaveWarning(s.path);
+                        if (await ask(msg, { title: "Remove share", kind: "warning", okLabel: "Remove", cancelLabel: "Cancel" })) {
+                          edit((d) => d.shares.splice(i, 1));
+                          setOpened((o) => new Set([...(o ?? defaultOpen())].filter((j) => j !== i).map((j) => (j > i ? j - 1 : j))));
+                        }
+                      }}
+                    >
+                      Stop sharing
+                    </button>
+                  </>
+                }
+              />
+            )}
           </div>
         );
       })}
@@ -271,7 +310,7 @@ export function Shares({ base, myKeys }: { base: string; myKeys: string[] }) {
 
       <ServerSettings draft={draft} edit={edit} people={people} myKeys={myKeys} />
 
-      {picking && <FolderPicker base={base} start={picking.start} onPick={picked} onClose={() => setPicking(null)} />}
+      {picking && <FolderPicker base={base} local={local} start={picking.start} onPick={picked} onClose={() => setPicking(null)} />}
 
       {(dirty || saveError) && (
         <div className="savebar">
@@ -305,11 +344,13 @@ function AccessTable({
   people,
   admins,
   onChange,
+  actions,
 }: {
   share: DraftShare;
   people: Map<string, Person>;
   admins: string[];
   onChange: (f: (s: DraftShare) => void) => void;
+  actions: ReactNode;
 }) {
   const [custom, setCustom] = useState<Set<string>>(new Set());
   const [typing, setTyping] = useState(false);
@@ -327,7 +368,8 @@ function AccessTable({
 
   return (
     <>
-      <table className="grid">
+      {keys.length > 0 && (
+      <table className="grid compact">
           <thead>
             <tr>
               <th>Person</th>
@@ -338,20 +380,6 @@ function AccessTable({
             </tr>
           </thead>
           <tbody>
-            {admins.map((a) => (
-              <tr key={"admin:" + a}>
-                <td>
-                  <div>{labelFor(people, a)}</div>
-                  <div className="dim small">admin</div>
-                </td>
-                <td className="small" title="Admins always have full control of every share">
-                  Owner: full control{share.readOnly ? " (read-only share)" : ""}
-                </td>
-                <td className="small dim">No limit</td>
-                <td className="small dim">Never expires</td>
-                <td />
-              </tr>
-            ))}
             {keys.map((k) => {
               const perms = share.access[k];
               const preset = presetOf(perms);
@@ -361,8 +389,8 @@ function AccessTable({
               return (
                 <tr key={k}>
                   <td>
-                    <div>{person?.label ?? k}</div>
-                    <div className="dim small">{person ? person.sub : k.startsWith("id:") ? "not seen yet" : "login"}</div>
+                    {person?.label ?? k}{" "}
+                    <span className="dim small">{person ? person.sub : k.startsWith("id:") ? "not seen yet" : "login"}</span>
                   </td>
                   <td>
                     <select
@@ -440,7 +468,7 @@ function AccessTable({
                   </td>
                   <td className="right">
                     <button
-                      className="danger"
+                      className="icon-btn danger"
                       title="Remove their access"
                       onClick={() =>
                         onChange((s) => {
@@ -450,7 +478,7 @@ function AccessTable({
                         })
                       }
                     >
-                      Remove
+                      {"\u00D7"}
                     </button>
                   </td>
                 </tr>
@@ -458,9 +486,12 @@ function AccessTable({
             })}
           </tbody>
       </table>
-      {keys.length === 0 && <div className="dim small">Nobody else has access yet.</div>}
+      )}
+      {keys.length === 0 && (
+        <div className="dim small">Only admins can open this share. Give someone access to share it.</div>
+      )}
 
-      <div className="row">
+      <div className="share-foot">
         {typing ? (
           <>
             <input
@@ -504,6 +535,8 @@ function AccessTable({
             <option value={"\u0000type"}>Someone not listed (type their login)…</option>
           </select>
         )}
+        <span className="spacer" />
+        {actions}
       </div>
     </>
   );
@@ -521,9 +554,15 @@ function ServerSettings({
   myKeys: string[];
 }) {
   const own = [...people.values()].filter((p) => !p.external && !draft.admins.includes(p.key) && !draft.admins.includes(p.label));
+  const [show, setShow] = useState(false);
   return (
     <>
-      <h3>Server</h3>
+      <h3>
+        <button className="link" onClick={() => setShow(!show)}>
+          {show ? "\u25BE" : "\u25B8"} Server settings
+        </button>
+      </h3>
+      {show && (
       <div className="card">
         <div className="setrow">
           <div className="setlabel">
@@ -576,6 +615,7 @@ function ServerSettings({
           </span>
         </div>
       </div>
+      )}
     </>
   );
 }
