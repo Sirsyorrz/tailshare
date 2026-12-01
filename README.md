@@ -129,9 +129,15 @@ tailnet.
 | `-roots-file <file>` | More allowed folders, one per line, re-read on every use |
 | `-bootstrap-admin <user>` | Admin to add when the config has none |
 | `-ffmpeg <path>` | ffmpeg for thumbnails, tried before PATH |
+| `-no-update-check` | Don't check GitHub daily for a newer release |
 
 On Linux/macOS, `kill -HUP <pid>` reloads the config and `kill -USR1 <pid>`
 dumps the peers and access rules the node currently sees.
+
+The Tailscale client is compiled in, so its security fixes only arrive with a
+new tailshare release. Once a day the server checks for one; admins then see a
+notice on the web UI's status page. A headless server has to be rebuilt or
+replaced by hand; one hosted from the desktop app updates when the app does.
 
 ## Config
 

@@ -48,6 +48,8 @@ type Options struct {
 	// DataDir holds each share's unfinished uploads, trash, owners and
 	// previews, one folder per shared folder.
 	DataDir string
+	// UpdateAvailable returns a newer release's version, or "". Nil skips it.
+	UpdateAvailable func() string
 }
 
 type Server struct {

@@ -62,7 +62,13 @@ func (s *Server) adminStatus(w http.ResponseWriter, r *http.Request) {
 		// Grant is what to add to the tailnet policy for blocked friends.
 		Grant        string `json:"grant,omitempty"`
 		MinFreeBytes int64  `json:"minFreeBytes"`
-	}{Shares: []shareStatus{}, Peers: []peerStatus{}}
+		Version      string `json:"version"`
+		// Update is a newer release's version, empty when up to date.
+		Update string `json:"update,omitempty"`
+	}{Shares: []shareStatus{}, Peers: []peerStatus{}, Version: s.opt.Version}
+	if s.opt.UpdateAvailable != nil {
+		out.Update = s.opt.UpdateAvailable()
+	}
 
 	s.mu.RLock()
 	out.MinFreeBytes = s.cfg.MinFreeBytes()

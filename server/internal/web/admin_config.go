@@ -31,6 +31,9 @@ func (s *Server) Configure(configPath string, roots []string, rootsFile string) 
 // KeepDataIn sets where shares keep their tailshare data. Call before Load.
 func (s *Server) KeepDataIn(dir string) { s.opt.DataDir = dir }
 
+// CheckUpdates sets how admins learn about newer releases. Call before serving.
+func (s *Server) CheckUpdates(available func() string) { s.opt.UpdateAvailable = available }
+
 // Reload re-reads the config file, e.g. after SIGHUP.
 func (s *Server) Reload() error {
 	s.cfgWrite.Lock()

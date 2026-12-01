@@ -28,6 +28,7 @@ import (
 	"github.com/Sirsyorrz/tailshare/server/internal/identity"
 	"github.com/Sirsyorrz/tailshare/server/internal/reach"
 	"github.com/Sirsyorrz/tailshare/server/internal/thumb"
+	"github.com/Sirsyorrz/tailshare/server/internal/update"
 	"github.com/Sirsyorrz/tailshare/server/internal/web"
 )
 
@@ -59,6 +60,7 @@ func main() {
 	logFile := flag.String("log-file", "", "also write the log to this file")
 	exitOnEOF := flag.Bool("exit-on-eof", false, "exit when stdin closes, so a parent app's crash can't leave the server running")
 	ffmpegPath := flag.String("ffmpeg", "", "ffmpeg to use for video and HEIC/AVIF thumbnails, before the one on PATH; may not exist yet")
+	noUpdateCheck := flag.Bool("no-update-check", false, "don't check GitHub once a day for a newer tailshare release")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -142,6 +144,11 @@ func main() {
 	}
 	srv.Configure(*cfgPath, splitRoots(*rootsFlag), *rootsFile)
 	srv.KeepDataIn(filepath.Join(*stateDir, "shares"))
+	if !*noUpdateCheck {
+		upd := update.New(version)
+		srv.CheckUpdates(upd.Available)
+		go upd.Run(ctx)
+	}
 	// Where older versions cached read-only shares' previews.
 	os.RemoveAll(filepath.Join(*stateDir, "thumbs"))
 	srv.Load(cfg)

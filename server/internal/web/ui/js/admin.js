@@ -73,6 +73,13 @@ async function renderStatus(box) {
   const blocked = st.peers.some((p) => p.hasAccess && !p.canReach);
   fill(
     box,
+    st.update
+      ? el(
+          "p",
+          { class: "bad" },
+          `tailshare ${st.update} is available (this server runs ${st.version}). Open the tailshare app on the computer hosting it to install the update.`,
+        )
+      : null,
     el("h3", { text: "People" }),
     st.policyKnown
       ? people.length
