@@ -7,6 +7,7 @@ import { People } from "./People";
 import { Activity } from "./Activity";
 import { Trash } from "./Trash";
 import { DriveButtons } from "./Drives";
+import { UpdateNotice } from "./UpdateNotice";
 import { Linkify } from "../lib/Linkify";
 
 type Tab = "access" | "shares" | "people" | "activity" | "trash";
@@ -38,6 +39,7 @@ export function Server({ server }: { server: ServerT }) {
         {server.version && ` · version ${server.version}`}
         {admin && " · you're an admin"}
       </div>
+      {admin && <UpdateNotice base={server.base} />}
 
       {tabs.length > 0 && (
         <div className="tabs">

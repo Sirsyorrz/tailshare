@@ -1,8 +1,10 @@
 name: build
 
-# Checks only run when asked for, or from release.yml before a release is
-# built. A manual run also bundles test installers as artifacts.
+# Checks run on pull requests (mostly Dependabot's), when asked for, or from
+# release.yml before a release is built. A manual run also bundles test
+# installers as artifacts.
 on:
+  pull_request:
   workflow_call:
   workflow_dispatch:
 

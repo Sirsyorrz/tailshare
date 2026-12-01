@@ -95,6 +95,9 @@ export interface AdminStatus {
   policyKnown: boolean;
   grant?: string;
   minFreeBytes: number;
+  version: string;
+  /// A newer release's version, absent when up to date.
+  update?: string;
 }
 
 export interface ActivityEntry {
