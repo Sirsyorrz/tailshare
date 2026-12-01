@@ -3,9 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useStore } from "../state/store";
-import { baseOf, fmtSize, get, type AdminStatus } from "../lib/api";
-import { Linkify } from "../lib/Linkify";
-import { PolicyGrant } from "./PolicyGrant";
+import { open } from "@tauri-apps/plugin-dialog";
+import { baseOf, fmtSize, machinesUrl } from "../lib/api";
+import { writeText } from "../lib/clipboard";
+import { ExtLink, Linkify, PathLink } from "../lib/Linkify";
 
 type FFmpegState = { installed: boolean; system: boolean; downloadBytes: number | null };
 
@@ -70,6 +71,79 @@ function Previews() {
   );
 }
 
+function AllowedFolders() {
+  const settings = useStore((s) => s.settings);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState("");
+  if (!settings) return null;
+
+  const save = async (roots: string[]) => {
+    try {
+      await useStore.getState().saveSettings({ ...settings, roots });
+      setError("");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const add = (dir: string) => {
+    if (dir && !settings.roots.includes(dir)) void save([...settings.roots, dir]);
+  };
+  const browse = async () => {
+    const dir = await open({ directory: true, title: "Folder shares may be created in" });
+    if (typeof dir === "string") add(dir);
+  };
+  // Typed, since some folder dialogs won't pick a drive's top (like "/").
+  const addTyped = () => {
+    const dir = typed.trim();
+    if (!dir) return;
+    if (!/^(\/|[a-zA-Z]:[\\/]|\\\\)/.test(dir)) {
+      setError("Type a full path, like / or C:\\");
+      return;
+    }
+    add(dir);
+    setTyped("");
+  };
+
+  return (
+    <div className="card">
+      <div className="dim small">
+        Shares can only be made inside these folders, so a mistake in the share editor can't expose the rest of this
+        computer.
+      </div>
+      {settings.roots.length === 0 && (
+        <div className="bad small">None yet, so nothing can be shared. Add the folder your files are in.</div>
+      )}
+      <ul className="plain">
+        {settings.roots.map((r) => (
+          <li key={r} className="row">
+            <PathLink path={r} className="grow" />
+            <button onClick={() => void save(settings.roots.filter((x) => x !== r))}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <button className={settings.roots.length ? "" : "primary"} onClick={() => void browse()}>
+          Add a folder…
+        </button>
+        <span className="dim small">or type a path</span>
+        <input
+          className="grow"
+          placeholder="/ or C:\"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && addTyped()}
+        />
+        <button onClick={addTyped}>Add</button>
+      </div>
+      {error && (
+        <div className="bad small">
+          <Linkify text={error} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Host() {
   const host = useStore((s) => s.host);
   const log = useStore((s) => s.hostLog);
@@ -78,7 +152,6 @@ export function Host() {
   const registered = useStore((s) => s.registered);
   const [busy, setBusy] = useState(false);
   const [showLog, setShowLog] = useState(false);
-  const [showPolicy, setShowPolicy] = useState(false);
   const [name, setName] = useState("");
   const background = useStore((s) => s.background);
   const bgSupported = useStore((s) => s.backgroundSupported);
@@ -87,29 +160,6 @@ export function Host() {
   useEffect(() => {
     if (settings) setName(settings.hostname);
   }, [settings?.hostname]);
-
-  // null while loading, "" if the server can't work it out.
-  const [grant, setGrant] = useState<string | null>(null);
-  useEffect(() => {
-    setGrant(null);
-    if (host.phase !== "running" || !host.url) return;
-    const base = baseOf(host.url);
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    // Right after a first start the server can still be getting its HTTPS
-    // certificate, so early requests fail; keep trying until it answers.
-    const load = () =>
-      get<AdminStatus>(base, "/api/admin/status")
-        .then((s) => live && setGrant(s.grant ?? ""))
-        .catch(() => {
-          if (live) timer = setTimeout(load, 3000);
-        });
-    load();
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [host.phase, host.url]);
 
   const start = async () => {
     setBusy(true);
@@ -150,14 +200,25 @@ export function Host() {
 
   const running = host.phase === "running";
   const active = host.phase === "starting" || host.phase === "login" || host.phase === "approval" || running;
-  const machinesURL = `https://login.tailscale.com/admin/machines?q=${encodeURIComponent(host.hostname || name)}`;
+  const machinesURL = machinesUrl(host.hostname || name);
 
   return (
     <div className="view">
-      <h2>Host from this computer</h2>
+      <h2>Hosting</h2>
       <p className="dim">
         Runs tailshare as its own machine on your tailnet. Friends you share it with can reach that machine and the
-        folders you pick, and nothing else on this computer.
+        folders you pick, and nothing else on this computer. New to this? See{" "}
+        <a
+          href="#"
+          className="inline-link"
+          onClick={(e) => {
+            e.preventDefault();
+            useStore.getState().select({ kind: "start" });
+          }}
+        >
+          Getting started
+        </a>
+        .
       </p>
 
       <div className="card">
@@ -175,7 +236,7 @@ export function Host() {
               }[host.phase]
             }
           </b>
-          {running && host.url && <code>{host.url}</code>}
+          {running && host.url && <ExtLink href={host.url} code />}
           <span className="spacer" />
           {active ? (
             <button onClick={() => void stop()} disabled={busy}>
@@ -201,8 +262,8 @@ export function Host() {
         )}
         {!active && registered && (
           <div className="dim small">
-            Machine <b>{settings?.hostname}</b>. To rename it, rename the machine in the Tailscale admin console; tailshare
-            follows the new name.
+            Machine <b>{settings?.hostname}</b>. To rename it, rename the machine in the{" "}
+            <ExtLink href={machinesURL}>Tailscale admin console</ExtLink>; tailshare follows the new name.
           </div>
         )}
 
@@ -263,10 +324,17 @@ export function Host() {
               Manage shares
             </button>
             <button onClick={() => void openUrl(host.url!)}>Open in browser</button>
+            <button onClick={() => void writeText(host.url!).then(() => useStore.getState().say(`Copied ${host.url}`))}>
+              Copy address
+            </button>
           </div>
         )}
 
         {note && <div className="dim small">{note}</div>}
+      </div>
+
+      <h3>When tailshare is closed</h3>
+      <div className="card">
 
         {bgSupported && (
           <label className="check">
@@ -291,61 +359,14 @@ export function Host() {
         )}
       </div>
 
-      {running && (
-        <>
-          <h3>Sharing with a friend</h3>
-          <ol className="steps">
-            <li>
-              In the Tailscale admin console, open the <b>{host.hostname}</b> machine, choose <b>Share</b> and send the
-              invite. Your friend accepts it with their own Tailscale account.
-              <div>
-                <button onClick={() => void openUrl(machinesURL)}>Open admin console</button>
-              </div>
-            </li>
-            <li>They open {host.url} once in their browser.</li>
-            <li>
-              They then show up under <b>Manage shares</b> (People), where you give them access to folders.
-            </li>
-          </ol>
-          <p className="dim small">
-            They can only reach this tailshare machine, not the rest of this computer or your tailnet, and on it only
-            port 443 (port 80 just redirects there). The default tailnet policy lets them in, so there's nothing to
-            change.
-          </p>
-          <h3>
-            <button className="link" onClick={() => setShowPolicy(!showPolicy)}>
-              {showPolicy ? "Hide" : "Show"} tailnet policy options
-            </button>
-          </h3>
-          {showPolicy && (
-            <div className="steps">
-              <p>
-                Only needed if you've made your policy stricter, or want to be extra safe. If people you share with get
-                blocked, <b>Manage shares</b> (People) says so. Add this to the <code>"grants"</code> list in the policy
-                file (admin console, Access controls) to let them reach tailshare's HTTPS port:
-              </p>
-              {grant ? (
-                <PolicyGrant grant={grant} />
-              ) : grant === null ? (
-                <div className="dim small">Waiting for the server to work out this machine's grant…</div>
-              ) : (
-                <div className="dim small">This server can't read the tailnet policy, so it can't suggest a grant.</div>
-              )}
-              <p className="dim small">
-                Grants only ever add access. To limit shared users to this grant, also change any rule with{" "}
-                <code>"src": ["*"]</code> to <code>"src": ["autogroup:member"]</code>, which covers everyone in your
-                tailnet but not people you share with.
-              </p>
-            </div>
-          )}
-        </>
-      )}
+      <h3>Allowed folders</h3>
+      <AllowedFolders />
 
       <Previews />
 
       <h3>
         <button className="link" onClick={() => setShowLog(!showLog)}>
-          {showLog ? "Hide" : "Show"} server log
+          {showLog ? "Hide" : "Show"} server log (for troubleshooting)
         </button>
       </h3>
       {showLog && <pre className="log">{log.join("\n") || "Nothing yet."}</pre>}

@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { call, describePerms, get, permsOf, type AdminStatus, type Config } from "../lib/api";
+import { call, describePerms, get, machinesUrl, permsOf, shortName, type AdminStatus, type Config } from "../lib/api";
 import { useLive, useLoad } from "../lib/hooks";
 import { useStore } from "../state/store";
-import { PolicyGrant } from "./PolicyGrant";
+import { ACCESS_CONTROLS_URL, PolicyGrant } from "./PolicyGrant";
+import { ExtLink } from "../lib/Linkify";
 
 /// Everyone the server can see: who has access, who accepted a share but
 /// has none yet, and who the tailnet policy is blocking.
@@ -41,7 +42,7 @@ export function People({ base }: { base: string }) {
     config.shares
       .map((s) => {
         const v = s.access[`id:${userId}`] ?? Object.entries(s.access).find(([k]) => k.toLowerCase() === login.toLowerCase())?.[1];
-        return v ? `${s.name}: ${describePerms(permsOf(v))}` : null;
+        return v ? `${s.name} (${describePerms(permsOf(v))})` : null;
       })
       .filter(Boolean) as string[];
 
@@ -74,16 +75,17 @@ export function People({ base }: { base: string }) {
         <div className="callout warn">
           <div>
             Someone with access can't connect because your tailnet policy doesn't let shared users in. Add
-            this to the <code>"grants"</code> list in the policy file, in the Tailscale admin console under Access
-            controls:
+            this to the <code>"grants"</code> list in the policy file, in the Tailscale admin console under{" "}
+            <ExtLink href={ACCESS_CONTROLS_URL}>Access controls</ExtLink>:
             <PolicyGrant grant={grant} />
           </div>
         </div>
       )}
       {rows.length === 0 ? (
         <p className="dim">
-          Nobody yet. Share this machine from the Tailscale admin console; once someone accepts and opens it, they show
-          up here.
+          Nobody yet. Share this machine from the{" "}
+          <ExtLink href={machinesUrl(shortName(base))}>Tailscale admin console</ExtLink>; once someone accepts and opens
+          tailshare, they show up here.
         </p>
       ) : (
         <table className="grid">
@@ -122,7 +124,7 @@ export function People({ base }: { base: string }) {
                   </td>
                   <td className="small">
                     {isAdmin(p.userId, p.login, p.external) ? (
-                      <span>Owner: every share</span>
+                      <span>every share (owner)</span>
                     ) : access.length ? (
                       access.map((a) => <div key={a}>{a}</div>)
                     ) : granting === String(p.userId) ? (

@@ -6,6 +6,7 @@ import { Updater } from "./panels/Updater";
 import { Host } from "./panels/Host";
 import { Server } from "./panels/Server";
 import { Drives } from "./panels/Drives";
+import { Start } from "./panels/Start";
 import { baseOf, pendingUploads, shortName, type HostState } from "./lib/api";
 import { useWatchServers } from "./lib/hooks";
 import "./app.css";
@@ -42,6 +43,11 @@ function Sidebar() {
 
   return (
     <div className="sidebar">
+      <ul className="nav">
+        <li className={selected.kind === "start" ? "active" : ""} onClick={() => select({ kind: "start" })}>
+          <span className="grow">Getting started</span>
+        </li>
+      </ul>
       <div className="sidebar-h">This computer</div>
       <ul className="nav">
         <li className={selected.kind === "host" ? "active" : ""} onClick={() => select({ kind: "host" })}>
@@ -76,7 +82,27 @@ function Sidebar() {
             </li>
           );
         })}
-        {servers.length === 0 && <li className="dim small static">{scanning ? "Looking…" : "None found on your tailnet."}</li>}
+        {servers.length === 0 && (
+          <li className="dim small static">
+            {scanning ? (
+              "Looking…"
+            ) : (
+              <span>
+                None yet.{" "}
+                <a
+                  href="#"
+                  className="inline-link"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    select({ kind: "start" });
+                  }}
+                >
+                  How to connect
+                </a>
+              </span>
+            )}
+          </li>
+        )}
       </ul>
     </div>
   );
@@ -88,16 +114,10 @@ function Main() {
   const tailnet = useStore((s) => s.tailnet);
   const tailnetError = useStore((s) => s.tailnetError);
 
-  if (tailnetError || (tailnet && !tailnet.running)) {
+  if (selected.kind === "start" || tailnetError || (tailnet && !tailnet.running)) {
     return (
       <div className="main">
-        <div className="view">
-          <h2>Tailscale isn't connected</h2>
-          <p className="dim">
-            {tailnetError || `Tailscale is ${tailnet?.backendState || "not running"}.`} Install Tailscale, sign in, and
-            press Refresh.
-          </p>
-        </div>
+        <Start />
       </div>
     );
   }
@@ -131,6 +151,14 @@ export default function App() {
       await st.loadSettings();
       await st.loadHost();
       await useStore.getState().scan();
+      // Returning users skip the guide: hosts land on Hosting, people who
+      // only receive land on the server that shares with them.
+      const now = useStore.getState();
+      if (now.selected.kind !== "start") return;
+      const hostBase = now.host.url ? baseOf(now.host.url) : "";
+      const theirs = now.servers.find((x) => x.base !== hostBase && (x.me?.shares.length ?? 0) > 0);
+      if (now.registered) now.select({ kind: "host" });
+      else if (theirs) now.select({ kind: "server", base: theirs.base });
     })();
     const unlisten = [
       listen<HostState>("host-state", (e) => useStore.getState().setHost(e.payload)),

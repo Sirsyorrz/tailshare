@@ -9,7 +9,7 @@ export interface Server {
   error?: string;
 }
 
-export type Selection = { kind: "host" } | { kind: "drives" } | { kind: "server"; base: string };
+export type Selection = { kind: "start" } | { kind: "host" } | { kind: "drives" } | { kind: "server"; base: string };
 
 interface State {
   message: string;
@@ -56,7 +56,7 @@ export const useStore = create<State>((set, getState) => ({
   scanning: false,
   servers: [],
   revs: {},
-  selected: { kind: "host" },
+  selected: { kind: "start" },
   host: { phase: "stopped", hostname: "", stateDir: "" },
   hostLog: [],
   background: false,

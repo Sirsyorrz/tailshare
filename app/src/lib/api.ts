@@ -29,6 +29,10 @@ export const PRESET_HELP: Record<string, string> = {
   dropbox: "upload only, can't see anything",
 };
 
+export const TAILSCALE_DOWNLOAD_URL = "https://tailscale.com/download";
+export const TAILSHARE_DOWNLOAD_URL = "https://github.com/Sirsyorrz/tailshare/releases/latest";
+export const machinesUrl = (name: string) => `https://login.tailscale.com/admin/machines?q=${encodeURIComponent(name)}`;
+
 export interface Tailnet {
   running: boolean;
   backendState: string;
